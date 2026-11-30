@@ -7,5 +7,5 @@ COPY . .
 RUN npx prisma generate && npm run build
 ENV NODE_ENV=production
 EXPOSE 3000
-# Default: web server. docker-compose runs the worker from the same image.
+# Web server; with RUN_WORKER=1 it also runs the seat monitor.
 CMD ["sh", "-c", "npx prisma db push --skip-generate && npx next start -p 3000"]

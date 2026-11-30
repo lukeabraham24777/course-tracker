@@ -2,11 +2,11 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// SQLite keeps self-hosting simple. To use Postgres, change provider to
-// "postgresql" and point DATABASE_URL at your database.
+// Postgres (e.g. Neon). DATABASE_URL = pooled URL, DIRECT_URL = direct URL.
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -179,4 +179,11 @@ model PollerStatus {
   openCount     Int       @default(0)
   durationMs    Int?
   source        String?
+}
+
+/// Ensures only one poller runs at a time (prevents duplicate emails).
+model WorkerLease {
+  id        String   @id
+  holder    String
+  expiresAt DateTime
 }

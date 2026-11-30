@@ -1,6 +1,6 @@
 /**
  * End-to-end: mock Howdy -> poller -> diff -> email (outbox) for a tracking user.
- * Uses a throwaway SQLite DB.
+ * Uses a throwaway schema in TEST_DATABASE_URL (Postgres).
  */
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,10 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 
 const tmp = fs.mkdtempSync(path.join(process.cwd(), "data", "test-"));
-process.env.DATABASE_URL = `file:${path.join(tmp, "t.db")}`;
+const schema = `test_${Date.now()}`;
+const base = process.env.TEST_DATABASE_URL ?? "postgresql://postgres@localhost:5432/tracker";
+process.env.DATABASE_URL = `${base}${base.includes("?") ? "&" : "?"}schema=${schema}`;
+process.env.DIRECT_URL = process.env.DATABASE_URL;
 process.env.HOWDY_MOCK = "1";
 process.env.SMTP_HOST = "";
 process.chdir(tmp);
@@ -59,6 +62,7 @@ test("closed -> open transition emails tracking users with schedule context", as
   const third = await scanTerm("202711");
   assert.equal(third.events.length, 0);
   assert.equal(fs.readdirSync("data/outbox").length, 1);
+  await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
   await prisma.$disconnect();
   fs.rmSync(tmp, { recursive: true, force: true });
 });

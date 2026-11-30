@@ -20,54 +20,52 @@ A self-hosted clone of [AggieSeek](https://aggieseek.net) with two additions:
 | — | Experimental schedules and the schedule generator |
 | — | Live monitor health in the sidebar ("Monitoring live, last check 4s ago") |
 
-## Quick start
+## Host it for free (recommended: Oracle Cloud Always Free)
+
+Everything (website, seat monitor, Postgres, HTTPS) runs on one always-on server via `docker compose`. Oracle's Always Free tier gives you a 2-CPU / 12 GB ARM VM at no cost, permanently, which is plenty.
+
+1. **Create an Oracle Cloud account** at <https://www.oracle.com/cloud/free/>. They ask for a card to verify identity; Always Free resources are not charged.
+2. **Create a VM:** Compute → Instances → Create instance.
+   - Image: **Ubuntu 24.04**
+   - Shape: **VM.Standard.A1.Flex** (Ampere), 2 OCPU, 12 GB. It's labelled "Always Free-eligible". If it says "out of capacity", try another availability domain or try again later. The AMD *VM.Standard.E2.1.Micro* also works, just slower to build.
+   - Download the SSH private key.
+3. **Open the web ports:** on the instance page, click the subnet → Default Security List → *Add Ingress Rules*: source `0.0.0.0/0`, TCP, destination ports `80,443`.
+4. **SSH in and run the installer:**
+   ```bash
+   ssh -i your-key.key ubuntu@YOUR_SERVER_IP
+   curl -fsSL https://raw.githubusercontent.com/lukeabraham24777/course-tracker/claude/beautiful-hawking-8na4vw/scripts/setup-server.sh | bash
+   ```
+   It installs Docker, opens the server firewall, asks for a hostname (the default `YOUR-IP.sslip.io` works instantly with free HTTPS; a free `*.duckdns.org` name is nicer) and your Gmail App Password, checks that Howdy answers from this server, then starts everything.
+5. Open `https://your-hostname`, create your account, and use **Settings → Send test email**.
+
+To update later, re-run the same command. Your `.env` and data are kept.
+
+### Gmail App Password
+
+Alerts are sent from a Gmail account over SMTP. Turn on 2-Step Verification, then create an App Password at <https://myaccount.google.com/apppasswords>. Mark the first alert "Not spam" so the rest reach your inbox and phone.
+
+### If Howdy blocks your server
+
+Howdy sits behind Cloudflare. Some datacenter IPs get a challenge page instead of data. The installer checks this, and the sidebar shows **Monitor offline** with the error. If it happens:
+- Recreate the VM in a different Oracle region (new IP range), or
+- Run the same `docker compose` stack on an always-on machine at home or on campus (home IPs aren't blocked), and expose it with a free [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) instead of opening ports.
+
+### Why not Vercel/Render/Neon free tiers?
+
+The monitor must run continuously. Render's free web services sleep after 15 minutes idle. Neon's free Postgres allows 100 compute-hours a month, and a database polled every 30 s never sleeps, so it would be suspended around day 16. One free VM avoids all of that.
+
+## Local development
 
 ```bash
 npm install
-cp .env.example .env        # then edit it (see below)
+cp .env.example .env              # set DATABASE_URL to a local Postgres
 npx prisma db push
-npm run build
-npm start                   # web app on http://localhost:3000
-npm run worker              # in a second terminal: the seat monitor
+npm run mock:seed                 # fake Howdy (set HOWDY_MOCK="1" in .env)
+npm run worker                    # terminal 1: seat monitor
+npm run dev                       # terminal 2: http://localhost:3000
+npm run mock:open 31008           # flip a section open; the alert lands in data/outbox
+npm test                          # unit + end-to-end pipeline tests (needs Postgres)
 ```
-
-The **worker must be running** for alerts. It imports each active term on its first run, so the first cycle is slower.
-
-### Email setup (Gmail)
-
-1. Turn on 2-Step Verification on the Google account that will send alerts.
-2. Create an App Password at <https://myaccount.google.com/apppasswords>.
-3. In `.env`:
-   ```
-   SMTP_HOST="smtp.gmail.com"
-   SMTP_PORT="465"
-   SMTP_USER="you@gmail.com"
-   SMTP_PASS="xxxx xxxx xxxx xxxx"
-   EMAIL_FROM="Course Tracker <you@gmail.com>"
-   ```
-4. Restart, then use **Settings → Send test email**. Mark it "Not spam" and add the sender to your contacts so alerts reach your inbox and phone notifications.
-
-If SMTP isn't configured, emails are written to `data/outbox/` instead. The UI warns you when this is the case.
-
-### Where to run it (important)
-
-Howdy sits behind Cloudflare. **Requests from residential, campus or most VPS IPs work. Some cloud/datacenter IPs get a Cloudflare challenge** (403 "Just a moment…"). When that happens the worker logs the error and the sidebar shows **Monitor offline**, so you always know whether you're covered.
-
-Good options:
-- An always-on machine on a home or campus network (old laptop, Raspberry Pi, desktop) using `docker compose up -d`.
-- A small VPS. Check it with `npm run worker:once` first.
-- Optional fallback: `npm i playwright && npx playwright install chromium` and keep `HOWDY_BROWSER_FALLBACK=1`. The worker then retries blocked requests through headless Chromium. This helps with JavaScript challenges but not with hard IP blocks.
-
-Serverless hosts (e.g. Vercel) aren't suitable for the worker because it needs to run continuously.
-
-### Docker
-
-```bash
-cp .env.example .env   # edit it
-docker compose up -d --build
-```
-
-This runs `web` (port 3000) and `worker`, sharing the SQLite database in `./data`.
 
 ## Configuration
 
@@ -75,6 +73,7 @@ This runs `web` (port 3000) and `worker`, sharing the SQLite database in `./data
 |---|---|---|
 | `POLL_INTERVAL_SECONDS` | `30` | How often each term is re-checked. Lower means faster alerts and more load on Howdy. |
 | `SCAN_TERMS` | auto | Comma-separated term codes (e.g. `202711`). Auto means current/upcoming College Station terms plus any term someone tracks. |
+| `RUN_WORKER` | `0` (`1` in Docker) | Run the seat monitor inside the web server. Only one monitor is ever active; others stand by. |
 | `HOWDY_BROWSER_FALLBACK` | `1` | Retry through headless Chromium on a Cloudflare challenge (needs `playwright`). |
 | `HOWDY_MOCK` | `0` | Use the fake Howdy in `data/mock-howdy.json` (development). |
 | `GOOGLE_CLIENT_ID/SECRET` | – | Optional "Continue with Google" sign-in. Email/password always works. |
@@ -87,18 +86,6 @@ Term codes: `YYYY` + season (`1` spring, `2` summer, `3` fall) + campus (`1` Col
 - `src/lib/poller.ts`: fetches a whole term in one request, diffs it against the DB, and records `OPENED` / `CLOSED` / `INSTRUCTOR_CHANGED` / `REMOVED` events. It refuses to diff a suspiciously small response, so a Howdy hiccup never produces false alerts.
 - `src/lib/notify.ts`: emails / Discord webhooks to everyone tracking the section, respecting their settings, with schedule-fit context.
 - `src/lib/schedule.ts`: meeting-time parsing, conflict detection and the backtracking schedule generator.
-- `scripts/worker.ts`: the loop.
-
-## Development
-
-```bash
-# fake Howdy for local testing
-sed -i 's/HOWDY_MOCK="0"/HOWDY_MOCK="1"/' .env
-npm run mock:seed
-npm run worker            # terminal 1
-npm run dev               # terminal 2
-npm run mock:open 31008   # flip a section open; watch the alert appear in data/outbox
-npm test                  # unit + end-to-end pipeline tests
-```
+- `src/lib/worker-loop.ts`: the loop, run inside the web server (`RUN_WORKER=1`) or standalone (`npm run worker`). A lease in the database guarantees only one monitor runs, so nobody gets duplicate emails.
 
 Not affiliated with Texas A&M University.

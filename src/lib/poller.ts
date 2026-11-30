@@ -84,14 +84,12 @@ export async function scanTerm(term: string, opts: { notify?: boolean } = {}): P
     // Persist in chunks inside transactions (SQLite friendly).
     const CHUNK = 500;
     for (let i = 0; i < creates.length; i += CHUNK) {
-      const chunk = creates.slice(i, i + CHUNK);
-      await prisma.$transaction(
-        chunk.map((n) =>
-          prisma.section.create({
-            data: { ...n, firstSeenAt: detectedAt, updatedAt: detectedAt, lastCheckedAt: detectedAt, lastOpenedAt: n.isOpen ? detectedAt : null },
-          })
-        )
-      );
+      await prisma.section.createMany({
+        data: creates.slice(i, i + CHUNK).map((n) => ({
+          ...n, firstSeenAt: detectedAt, updatedAt: detectedAt, lastCheckedAt: detectedAt, lastOpenedAt: n.isOpen ? detectedAt : null,
+        })),
+        skipDuplicates: true,
+      });
     }
     for (let i = 0; i < updates.length; i += CHUNK) {
       const chunk = updates.slice(i, i + CHUNK);
