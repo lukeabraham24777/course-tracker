@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --maroon: #500000; }
+html, body { height: 100%; }
+body { @apply bg-zinc-100 text-zinc-900 antialiased; }
+
+.maroon-gradient { background-image: linear-gradient(90deg, #500000, #8c2a2a); }
+.underline-anim { background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size .2s; }
+.underline-anim:hover { background-size: 100% 1px; }
+
+.btn { @apply whitespace-nowrap inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none; }
+.btn-primary { @apply btn bg-[#500000] text-white hover:bg-[#6b1010]; }
+.btn-outline { @apply btn border border-zinc-300 bg-white hover:bg-zinc-50; }
+.btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+.btn-ghost { @apply btn hover:bg-zinc-100; }
+.input { @apply w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#500000] focus:ring-2 focus:ring-[#500000]/20; }
+.label { @apply block text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-1; }
+.card { @apply rounded-lg border border-zinc-200 bg-zinc-50; }

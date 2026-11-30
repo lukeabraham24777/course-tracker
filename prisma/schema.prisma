@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite keeps self-hosting simple. To use Postgres, change provider to
+// "postgresql" and point DATABASE_URL at your database.
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                   String                @id @default(uuid())
+  name                 String
+  email                String                @unique
+  passwordHash         String?
+  image                String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  notificationSettings NotificationSettings?
+  profileSettings      ProfileSettings?
+  trackedSections      TrackedSection[]
+  schedules            Schedule[]
+  webhooks             Webhook[]
+  feedback             Feedback[]
+  notifications        NotificationLog[]
+}
+
+model NotificationSettings {
+  userId           String  @id
+  email            String?
+  globalEnabled    Boolean @default(true)
+  emailEnabled     Boolean @default(true)
+  discordEnabled   Boolean @default(false)
+  sectionOpen      Boolean @default(true)
+  sectionClose     Boolean @default(false)
+  instructorChange Boolean @default(true)
+  user             User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ProfileSettings {
+  userId   String  @id
+  username String?
+  class    String?
+  major    String?
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Webhook {
+  userId     String
+  webhookUrl String
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, webhookUrl])
+}
+
+model Term {
+  code      String   @id
+  desc      String
+  startDate DateTime?
+  endDate   DateTime?
+  updatedAt DateTime @updatedAt
+}
+
+/// Latest known state of every section in every scanned term.
+model Section {
+  term            String
+  crn             String
+  subject         String
+  course          String
+  section         String
+  title           String
+  creditHours     String?
+  instructorJson  String?
+  meetingsJson    String?
+  attributes      String?
+  instructionType String?
+  scheduleType    String?
+  campus          String?
+  partOfTerm      String?
+  isOpen          Boolean
+  seatsAvailable  Int?
+  seatsCapacity   Int?
+  seatsTaken      Int?
+  waitlist        Int?
+  firstSeenAt     DateTime @default(now())
+  updatedAt       DateTime @default(now())
+  lastCheckedAt   DateTime @default(now())
+  lastOpenedAt    DateTime?
+  lastClosedAt    DateTime?
+  trackedSections TrackedSection[]
+  events          SectionEvent[]
+
+  @@id([term, crn])
+  @@index([term, subject, course])
+}
+
+/// History of state changes (open/close/instructor/seat changes).
+model SectionEvent {
+  id        Int      @id @default(autoincrement())
+  term      String
+  crn       String
+  type      String // OPENED | CLOSED | INSTRUCTOR_CHANGED | SEATS_CHANGED | REMOVED
+  detail    String?
+  createdAt DateTime @default(now())
+  section   Section  @relation(fields: [term, crn], references: [term, crn], onDelete: Cascade)
+
+  @@index([term, crn, createdAt])
+}
+
+model TrackedSection {
+  userId    String
+  term      String
+  crn       String
+  createdAt DateTime @default(now())
+  section   Section  @relation(fields: [term, crn], references: [term, crn], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, term, crn])
+  @@index([term, crn])
+}
+
+/// "Experimental" schedules: what-if plans built from sections.
+model Schedule {
+  id        String            @id @default(uuid())
+  userId    String
+  term      String
+  name      String
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sections  ScheduleSection[]
+
+  @@index([userId, term])
+}
+
+model ScheduleSection {
+  scheduleId String
+  crn        String
+  addedAt    DateTime @default(now())
+  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, crn])
+}
+
+model NotificationLog {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  term      String
+  crn       String
+  type      String
+  channel   String
+  success   Boolean
+  error     String?
+  latencyMs Int?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Feedback {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  title     String
+  priority  String
+  body      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Health of the background poller, one row per term.
+model PollerStatus {
+  term          String    @id
+  lastRunAt     DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  sectionCount  Int       @default(0)
+  openCount     Int       @default(0)
+  durationMs    Int?
+  source        String?
+}

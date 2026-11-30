@@ -1,0 +1,18 @@
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: "file:/app/data/tracker.db"
+    ports: ["3000:3000"]
+    volumes: ["./data:/app/data"]
+    restart: unless-stopped
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: "file:/app/data/tracker.db"
+    command: ["sh", "-c", "npx prisma db push --skip-generate && npx tsx scripts/worker.ts"]
+    volumes: ["./data:/app/data"]
+    restart: unless-stopped
+    depends_on: [web]
