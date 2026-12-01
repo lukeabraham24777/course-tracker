@@ -58,6 +58,22 @@ test("closed -> open transition emails tracking users with schedule context", as
   assert.match(body, new RegExp(`OPEN: .*CRN ${crn}`));
   assert.match(body, /Plan B/);
 
+  // A change to an UNTRACKED section is kept in memory, not written until the sync.
+  const other = mock.sections["202711"].find((x: Record<string, string>) => x.STUSEAT_OPEN === "N" && x.SWV_CLASS_SEARCH_CRN !== crn);
+  other.STUSEAT_OPEN = "Y";
+  fs.writeFileSync("data/mock-howdy.json", JSON.stringify(mock));
+  const quiet = await scanTerm("202711");
+  assert.equal(quiet.events.length, 1);
+  assert.equal(quiet.flushed, false);
+  let otherRow = await prisma.section.findUnique({ where: { term_crn: { term: "202711", crn: other.SWV_CLASS_SEARCH_CRN } } });
+  assert.equal(otherRow?.isOpen, false, "untracked change should not hit the DB before the sync");
+  assert.equal(fs.readdirSync("data/outbox").length, 1, "no email for untracked sections");
+  const synced = await scanTerm("202711", { forceFlush: true });
+  assert.equal(synced.flushed, true);
+  otherRow = await prisma.section.findUnique({ where: { term_crn: { term: "202711", crn: other.SWV_CLASS_SEARCH_CRN } } });
+  assert.equal(otherRow?.isOpen, true);
+  assert.equal(await prisma.sectionEvent.count({ where: { crn: other.SWV_CLASS_SEARCH_CRN } }), 1);
+
   // No duplicate alert when nothing changes.
   const third = await scanTerm("202711");
   assert.equal(third.events.length, 0);

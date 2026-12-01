@@ -2,6 +2,8 @@ import prisma from "@/lib/prisma";
 import { json, err, requireUser } from "@/lib/api";
 import { ensureSection } from "@/lib/sections";
 import { CRN_RE } from "@/lib/utils";
+import { invalidateTracked } from "@/lib/runtime";
+import { persistSectionNow } from "@/lib/poller";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +37,11 @@ export async function POST(req: Request) {
     update: {},
     include: { section: true },
   });
-  return json(row, 201);
+  // Tell the in-process monitor, and write the latest live state for this section.
+  invalidateTracked();
+  await persistSectionNow(String(term), String(crn)).catch(() => {});
+  const fresh = await prisma.section.findUnique({ where: { term_crn: { term, crn } } });
+  return json({ ...row, section: fresh ?? row.section }, 201);
 }
 
 export async function DELETE(req: Request) {
@@ -44,5 +50,6 @@ export async function DELETE(req: Request) {
   const { term, crn } = await req.json().catch(() => ({}));
   if (!term || !crn) return err("Please specify a term and CRN.");
   await prisma.trackedSection.deleteMany({ where: { userId: uid, term, crn } });
+  invalidateTracked();
   return json({ ok: true });
 }
